@@ -24,34 +24,37 @@
 
 ## 获取与启动
 
+### 方式一：Windows 免安装 `.exe`（推荐，无需安装 Python）
+
+前往 [Releases 页面](https://github.com/Wyz0327/cfst/releases/latest) 下载 `cfst-windows-x64.exe`（或 `cfst-windows-x64.zip` 便携压缩包），双击即可直接运行。
+
+### 方式二：源码运行
+
 环境要求：**Python 3.10+**（无需 `pip install` 任何第三方依赖）。
 
-### 1. 获取源码
+1. 获取源码：
+   ```bash
+   git clone https://github.com/Wyz0327/cfst.git
+   cd cfst
+   ```
+   也可以直接点击仓库页面右上角 **Code -> Download ZIP** 下载并解压。
 
-```bash
-git clone https://github.com/Wyz0327/cfst.git
-cd cfst
-```
+2. 启动程序：
+   - **图形界面**：Windows 用户直接双击 `启动测速工具.bat` 或 `cfst_gui.pyw`，或在终端运行：
+     ```bash
+     python main.py
+     ```
+   - **命令行模式（可选）**：
+     ```bash
+     # 仅筛选新加坡 (SIN) 节点，采样 300 个 IP，取延迟最低的前 10 个测速并导出
+     python main.py --cli --colo 新加坡 -n 300 -dn 10 -o result_sin.csv --output-txt result_sin.txt
 
-也可以直接点击仓库页面右上角 **Code -> Download ZIP** 下载并解压。
+     # 同时筛选新加坡与香港，跳过下载测速
+     python main.py --cli --colo SIN,HKG --skip-download
 
-### 2. 启动程序
-
-- **图形界面（推荐）**：Windows 用户直接双击 `启动测速工具.bat` 或 `cfst_gui.pyw`，或在终端运行：
-  ```bash
-  python main.py
-  ```
-- **命令行模式（可选）**：
-  ```bash
-  # 仅筛选新加坡 (SIN) 节点，采样 300 个 IP，取延迟最低的前 10 个测速并导出
-  python main.py --cli --colo 新加坡 -n 300 -dn 10 -o result_sin.csv --output-txt result_sin.txt
-
-  # 同时筛选新加坡与香港，跳过下载测速
-  python main.py --cli --colo SIN,HKG --skip-download
-
-  # 查看全部命令行参数
-  python main.py --help
-  ```
+     # 查看全部命令行参数
+     python main.py --help
+     ```
 
 ## 文件说明
 

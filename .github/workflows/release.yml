@@ -1,0 +1,99 @@
+name: Release Windows EXE
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Install PyInstaller
+        run: python -m pip install --upgrade pip pyinstaller
+
+      - name: Build Windows GUI executable
+        shell: pwsh
+        run: |
+          pyinstaller `
+            --noconfirm `
+            --clean `
+            --onefile `
+            --windowed `
+            --name cfst-windows-x64 `
+            --paths . `
+            --hidden-import gui `
+            --hidden-import tester `
+            --hidden-import cf_ips `
+            --hidden-import colo_data `
+            cfst_gui.pyw
+
+      - name: Package portable ZIP and SHA256 checksums
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release_pkg | Out-Null
+          Copy-Item dist/cfst-windows-x64.exe release_pkg/cfst.exe
+          Copy-Item ip.txt.example release_pkg/
+          Copy-Item README.md release_pkg/
+          Copy-Item LICENSE release_pkg/
+          Compress-Archive -Path release_pkg/* -DestinationPath dist/cfst-windows-x64.zip -Force
+
+          $exeHash = (Get-FileHash dist/cfst-windows-x64.exe -Algorithm SHA256).Hash.ToLower()
+          $zipHash = (Get-FileHash dist/cfst-windows-x64.zip -Algorithm SHA256).Hash.ToLower()
+          @(
+            "$exeHash  cfst-windows-x64.exe"
+            "$zipHash  cfst-windows-x64.zip"
+          ) | Set-Content -Path dist/SHA256SUMS.txt -Encoding ascii
+
+          Get-ChildItem dist
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfst-windows-x64
+          path: |
+            dist/cfst-windows-x64.exe
+            dist/cfst-windows-x64.zip
+            dist/SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $notes = @'
+          ## Cloudflare 优选 IP 测速工具 __TAG__
+
+          ### 下载说明（Windows 64 位，免安装 Python）
+          - `cfst-windows-x64.exe`：单文件绿色版，下载后直接双击运行。
+          - `cfst-windows-x64.zip`：便携压缩包，内置 `cfst.exe`、`ip.txt.example` 示例文件与使用说明。
+          - `SHA256SUMS.txt`：文件 SHA-256 校验值。
+
+          > 提示：由于未包含商业代码签名证书，Windows SmartScreen 首次运行时可能会提示风险，点击「更多信息 -> 仍要运行」即可；也可直接通过源码使用 Python 3.10+ 运行。
+          '@.Replace('__TAG__', $tag)
+          Set-Content -Path release_notes.md -Value $notes -Encoding utf8
+
+          gh release create $tag `
+            dist/cfst-windows-x64.exe `
+            dist/cfst-windows-x64.zip `
+            dist/SHA256SUMS.txt `
+            --title "CFST $tag" `
+            --notes-file release_notes.md
