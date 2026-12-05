@@ -1,5 +1,9 @@
 # Cloudflare 优选 IP 测速工具（支持地区码筛选）
 
+[![CI](https://github.com/Wyz0327/cfst/actions/workflows/ci.yml/badge.svg)](https://github.com/Wyz0327/cfst/actions/workflows/ci.yml)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
 基于 Python 标准库（`tkinter` + `ssl` + `socket`）开发的桌面图形界面优选 IP 测速程序，**零第三方依赖**，双击即用。
 
 ## 核心功能
@@ -18,11 +22,22 @@
    - 支持导出 **CSV**（UTF-8 BOM，Excel 双击不乱码）与 **TXT 节点格式**（`IP:端口#地区码-地区名-速度MB/s`）。
    - 结果表格支持点击表头排序、右键复制 IP / 节点格式、右键单独重新测速、按当前地区对已有结果二次筛选。
 
-## 启动方式
+## 获取与启动
 
-需要 Python 3.10+（无需 `pip install` 任何依赖）：
+环境要求：**Python 3.10+**（无需 `pip install` 任何第三方依赖）。
 
-- **图形界面（推荐）**：直接双击 `启动测速工具.bat` 或 `cfst_gui.pyw`，或在终端运行：
+### 1. 获取源码
+
+```bash
+git clone https://github.com/Wyz0327/cfst.git
+cd cfst
+```
+
+也可以直接点击仓库页面右上角 **Code -> Download ZIP** 下载并解压。
+
+### 2. 启动程序
+
+- **图形界面（推荐）**：Windows 用户直接双击 `启动测速工具.bat` 或 `cfst_gui.pyw`，或在终端运行：
   ```bash
   python main.py
   ```
@@ -33,6 +48,9 @@
 
   # 同时筛选新加坡与香港，跳过下载测速
   python main.py --cli --colo SIN,HKG --skip-download
+
+  # 查看全部命令行参数
+  python main.py --help
   ```
 
 ## 文件说明
@@ -48,8 +66,22 @@
 | `cf_ips.py` | 内置 Cloudflare 官方 IP 段与自定义 IP/CIDR 解析采样 |
 | `ip.txt.example` | 自定义 IP/CIDR 文件示例 |
 | `tests/test_core.py` | 单元测试与模拟端到端测试 |
+| `LICENSE` | MIT 开源许可证 |
 
 ## 使用建议
 
 - Cloudflare 使用 Anycast 路由，不同地区、不同宽带运营商（电信/联通/移动）能路由到的数据中心不同。如果筛选 `SIN`（新加坡）命中数量较少，可观察界面下方的 **“本次探测到的地区分布”**，适当调大 **采样 IP 数**（如 `500`~`1000`）或导入社区整理的自定义 IP 段文件。
 - 测速时建议关闭代理软件的全局/TUN 模式，以保证测出的是本地直连 Cloudflare 节点的真实延迟与带宽。
+
+## 开发与测试
+
+运行全部单元测试（含模拟协议流与 GUI 冒烟测试）：
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+## 开源协议与声明
+
+- 本项目基于 [MIT License](LICENSE) 开源。
+- 本工具仅用于网络连通性、Anycast 路由分析与延迟测速研究，请在遵守当地法律法规及服务提供商条款的前提下合理使用。
