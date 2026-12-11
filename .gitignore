@@ -19,8 +19,9 @@ build/
 dist/
 *.spec
 
-# Local custom IP list & exported test results
+# Local custom IP list, saved GUI config & exported test results
 ip.txt
+config.json
 result*.csv
 result*.txt
 

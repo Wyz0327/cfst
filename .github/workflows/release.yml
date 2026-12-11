@@ -39,6 +39,7 @@ jobs:
             --name cfst-windows-x64 `
             --paths . `
             --hidden-import gui `
+            --hidden-import settings_store `
             --hidden-import tester `
             --hidden-import cf_ips `
             --hidden-import colo_data `

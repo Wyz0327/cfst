@@ -20,6 +20,13 @@ from colo_data import (
     get_colo_short_name,
     parse_region_filter,
 )
+from settings_store import (
+    DEFAULT_CONFIG_PATH,
+    DEFAULT_SETTINGS,
+    load_settings,
+    reset_settings,
+    save_settings,
+)
 from tester import (
     CFSpeedTester,
     IPTestResult,
@@ -45,8 +52,12 @@ def _enable_windows_dpi_awareness() -> None:
 class CFSTApp:
     """桌面版 Cloudflare 优选 IP 测速应用。"""
 
-    def __init__(self, root: tk.Tk) -> None:
+    def __init__(self, root: tk.Tk, config_path: Path | None = None) -> None:
         self.root = root
+        self.config_path = Path(config_path) if config_path is not None else DEFAULT_CONFIG_PATH
+        self._save_after_id: str | None = None
+        self._loading_settings = True
+
         self.root.title("Cloudflare 优选 IP 测速工具（支持地区码筛选）")
         self.root.geometry("1120x780")
         self.root.minsize(960, 660)
@@ -64,29 +75,51 @@ class CFSTApp:
         self.result_by_iid: dict[str, IPTestResult] = {}
         self.sort_state: dict[str, bool] = {}
 
+        # 从本地配置文件读取上次保存的参数（不存在则使用默认值）
+        has_saved_config = self.config_path.is_file()
+        saved = load_settings(self.config_path)
+
         # Tkinter 变量
-        self.region_var = tk.StringVar(value="SIN")
+        self.region_var = tk.StringVar(value=saved["region"])
         self.region_preview_var = tk.StringVar()
 
-        self.ip_source_var = tk.StringVar(value="builtin")
-        self.custom_file_var = tk.StringVar(value="")
-        self.include_ipv6_var = tk.BooleanVar(value=False)
+        self.ip_source_var = tk.StringVar(value=saved["ip_source"])
+        self.custom_file_var = tk.StringVar(value=saved["custom_file"])
+        self.include_ipv6_var = tk.BooleanVar(value=saved["include_ipv6"])
 
-        self.port_var = tk.StringVar(value="443")
-        self.sample_count_var = tk.StringVar(value="300")
-        self.concurrency_var = tk.StringVar(value="100")
-        self.ping_count_var = tk.StringVar(value="4")
-        self.ping_timeout_var = tk.StringVar(value="1.5")
-        self.max_latency_var = tk.StringVar(value="300")
-        self.max_loss_var = tk.StringVar(value="25")
-        self.download_count_var = tk.StringVar(value="10")
-        self.download_duration_var = tk.StringVar(value="8")
-        self.min_speed_var = tk.StringVar(value="0")
-        self.skip_download_var = tk.BooleanVar(value=False)
-        self.download_url_var = tk.StringVar(
-            value="https://speed.cloudflare.com/__down?bytes=50000000"
-        )
-        self.trace_host_var = tk.StringVar(value="speed.cloudflare.com")
+        self.port_var = tk.StringVar(value=saved["port"])
+        self.sample_count_var = tk.StringVar(value=saved["sample_count"])
+        self.concurrency_var = tk.StringVar(value=saved["concurrency"])
+        self.ping_count_var = tk.StringVar(value=saved["ping_count"])
+        self.ping_timeout_var = tk.StringVar(value=saved["ping_timeout"])
+        self.max_latency_var = tk.StringVar(value=saved["max_latency"])
+        self.max_loss_var = tk.StringVar(value=saved["max_loss"])
+        self.download_count_var = tk.StringVar(value=saved["download_count"])
+        self.download_duration_var = tk.StringVar(value=saved["download_duration"])
+        self.min_speed_var = tk.StringVar(value=saved["min_speed"])
+        self.skip_download_var = tk.BooleanVar(value=saved["skip_download"])
+        self.download_url_var = tk.StringVar(value=saved["download_url"])
+        self.trace_host_var = tk.StringVar(value=saved["trace_host"])
+
+        self._setting_vars: dict[str, tk.Variable] = {
+            "region": self.region_var,
+            "ip_source": self.ip_source_var,
+            "custom_file": self.custom_file_var,
+            "include_ipv6": self.include_ipv6_var,
+            "port": self.port_var,
+            "sample_count": self.sample_count_var,
+            "concurrency": self.concurrency_var,
+            "ping_count": self.ping_count_var,
+            "ping_timeout": self.ping_timeout_var,
+            "max_latency": self.max_latency_var,
+            "max_loss": self.max_loss_var,
+            "download_count": self.download_count_var,
+            "download_duration": self.download_duration_var,
+            "min_speed": self.min_speed_var,
+            "skip_download": self.skip_download_var,
+            "download_url": self.download_url_var,
+            "trace_host": self.trace_host_var,
+        }
 
         self.stage_var = tk.StringVar(value="就绪：请选择地区码并点击“开始测速”")
         self.colo_dist_var = tk.StringVar(value="本次探测到的地区分布：尚无数据")
@@ -94,8 +127,16 @@ class CFSTApp:
 
         self._setup_styles()
         self._build_ui()
+        self._toggle_ip_source()
         self._update_region_preview()
+
+        self._loading_settings = False
         self.region_var.trace_add("write", lambda *_: self._update_region_preview())
+        for var in self._setting_vars.values():
+            var.trace_add("write", lambda *_: self._schedule_save_settings())
+
+        if has_saved_config:
+            self._append_log("已自动加载上次保存的设置（点击“恢复默认设置”可一键重置）。")
 
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self.root.after(80, self._poll_queue)
@@ -236,6 +277,7 @@ class CFSTApp:
         ttk.Button(action_frame, text="导出 CSV", command=self._export_csv).pack(side=tk.LEFT, padx=(0, 6))
         ttk.Button(action_frame, text="导出 TXT (节点格式)", command=self._export_txt).pack(side=tk.LEFT, padx=(0, 6))
         ttk.Button(action_frame, text="复制选中 IP", command=self._copy_selected_ip).pack(side=tk.LEFT, padx=(0, 6))
+        ttk.Button(action_frame, text="恢复默认设置", command=self.reset_to_defaults).pack(side=tk.RIGHT)
 
         status_frame = ttk.Frame(container)
         status_frame.pack(fill=tk.X, pady=(0, 6))
@@ -312,10 +354,59 @@ class CFSTApp:
         log_vsb.pack(side=tk.RIGHT, fill=tk.Y)
         paned.add(log_frame, weight=1)
 
+    # ---- 配置持久化与恢复默认 ----
+
+    def _collect_settings(self) -> dict:
+        return {key: var.get() for key, var in self._setting_vars.items()}
+
+    def _save_settings_now(self) -> None:
+        if self._save_after_id is not None:
+            try:
+                self.root.after_cancel(self._save_after_id)
+            except Exception:
+                pass
+            self._save_after_id = None
+        save_settings(self._collect_settings(), path=self.config_path)
+
+    def _schedule_save_settings(self) -> None:
+        if self._loading_settings:
+            return
+        if self._save_after_id is not None:
+            try:
+                self.root.after_cancel(self._save_after_id)
+            except Exception:
+                pass
+        self._save_after_id = self.root.after(350, self._save_settings_now)
+
+    def reset_to_defaults(self, confirm: bool = True) -> bool:
+        """恢复所有参数和 IP 来源为默认值并立即保存。"""
+        if confirm:
+            ok = messagebox.askyesno(
+                "恢复默认设置",
+                "确定要将地区筛选、IP 来源和所有测速参数恢复为默认值吗？",
+            )
+            if not ok:
+                return False
+
+        defaults = reset_settings(path=self.config_path)
+        self._loading_settings = True
+        try:
+            for key, var in self._setting_vars.items():
+                var.set(defaults[key])
+            self._toggle_ip_source()
+            self._update_region_preview()
+        finally:
+            self._loading_settings = False
+
+        self._save_settings_now()
+        self._append_log("已恢复全部设置为默认值。")
+        return True
+
     # ---- 地区与参数辅助 ----
 
     def _apply_preset(self, value: str) -> None:
         self.region_var.set(value)
+        self._save_settings_now()
 
     def _update_region_preview(self) -> None:
         codes = parse_region_filter(self.region_var.get())
@@ -326,14 +417,25 @@ class CFSTApp:
         state = "normal" if is_file else "disabled"
         self.file_entry.configure(state=state)
         self.browse_btn.configure(state=state)
+        if not self._loading_settings:
+            self._save_settings_now()
 
     def _browse_ip_file(self) -> None:
+        current = self.custom_file_var.get().strip()
+        initial_dir: str | None = None
+        if current:
+            parent = Path(current).parent
+            if parent.is_dir():
+                initial_dir = str(parent)
         path = filedialog.askopenfilename(
             title="选择自定义 IP / CIDR 文件",
+            initialdir=initial_dir,
             filetypes=[("文本 / CSV 文件", "*.txt *.csv"), ("所有文件", "*.*")],
         )
         if path:
             self.custom_file_var.set(path)
+            self._save_settings_now()
+            self._append_log(f"已选择并记住自定义 IP 文件：{path}")
 
     def _append_log(self, message: str) -> None:
         ts = datetime.now().strftime("%H:%M:%S")
@@ -415,6 +517,7 @@ class CFSTApp:
         parsed = self._parse_config_and_ips()
         if parsed is None:
             return
+        self._save_settings_now()
         cfg, ips = parsed
 
         self.is_running = True
@@ -797,6 +900,7 @@ class CFSTApp:
             messagebox.showinfo("导出成功", f"已保存 {len(self.displayed_results)} 条节点到：\n{path}")
 
     def _on_close(self) -> None:
+        self._save_settings_now()
         if self.is_running:
             self.stop_event.set()
         self.root.destroy()

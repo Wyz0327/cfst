@@ -12,6 +12,7 @@ from unittest.mock import patch
 from cf_ips import get_builtin_ips, load_ip_file, parse_ip_entries, sample_ips
 from colo_data import describe_filter, get_colo_label, parse_region_filter
 from gui import CFSTApp
+from settings_store import DEFAULT_SETTINGS, load_settings, reset_settings, save_settings
 from tester import (
     CFSpeedTester,
     TestConfig,
@@ -238,20 +239,102 @@ class TestTesterEndToEnd(unittest.TestCase):
         self.assertGreater(speed, 0.0)
 
 
+class TestSettingsStore(unittest.TestCase):
+    def test_save_load_and_corrupt_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cfg_path = Path(tmpdir) / "config.json"
+            self.assertEqual(load_settings(cfg_path), DEFAULT_SETTINGS)
+
+            custom = dict(DEFAULT_SETTINGS)
+            custom["region"] = "HKG,SIN"
+            custom["ip_source"] = "file"
+            custom["custom_file"] = r"D:\my_ips.txt"
+            custom["concurrency"] = "40"
+            custom["skip_download"] = True
+            self.assertTrue(save_settings(custom, cfg_path))
+
+            loaded = load_settings(cfg_path)
+            self.assertEqual(loaded["region"], "HKG,SIN")
+            self.assertEqual(loaded["ip_source"], "file")
+            self.assertEqual(loaded["custom_file"], r"D:\my_ips.txt")
+            self.assertEqual(loaded["concurrency"], "40")
+            self.assertTrue(loaded["skip_download"])
+
+            # 损坏 JSON 时应自动回退默认值
+            cfg_path.write_text("{broken json", encoding="utf-8")
+            self.assertEqual(load_settings(cfg_path), DEFAULT_SETTINGS)
+
+            # 恢复默认
+            reset_settings(cfg_path)
+            self.assertEqual(load_settings(cfg_path), DEFAULT_SETTINGS)
+
+
 class TestGUISmoke(unittest.TestCase):
     def test_gui_initializes_and_preset_updates_filter(self) -> None:
-        root = tk.Tk()
-        root.withdraw()
-        try:
-            app = CFSTApp(root)
-            app._apply_preset("SIN")
-            self.assertIn("SIN", app.region_preview_var.get())
-            app._apply_preset("NRT,HND,KIX,FUK,OKA")
-            self.assertIn("5 个地区码", app.region_preview_var.get())
-            app._apply_preset("")
-            self.assertIn("不限制地区", app.region_preview_var.get())
-        finally:
-            root.destroy()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cfg_path = Path(tmpdir) / "config.json"
+            root = tk.Tk()
+            root.withdraw()
+            try:
+                app = CFSTApp(root, config_path=cfg_path)
+                app._apply_preset("SIN")
+                self.assertIn("SIN", app.region_preview_var.get())
+                app._apply_preset("NRT,HND,KIX,FUK,OKA")
+                self.assertIn("5 个地区码", app.region_preview_var.get())
+                app._apply_preset("")
+                self.assertIn("不限制地区", app.region_preview_var.get())
+            finally:
+                root.destroy()
+
+    def test_gui_persists_settings_and_resets_to_defaults(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cfg_path = Path(tmpdir) / "config.json"
+            sample_ip_file = str(Path(tmpdir) / "my_cidrs.txt")
+
+            # 第一次打开：修改自定义文件与参数并保存
+            root1 = tk.Tk()
+            root1.withdraw()
+            try:
+                app1 = CFSTApp(root1, config_path=cfg_path)
+                app1.ip_source_var.set("file")
+                app1._toggle_ip_source()
+                app1.custom_file_var.set(sample_ip_file)
+                app1.region_var.set("香港, 新加坡")
+                app1.concurrency_var.set("50")
+                app1.max_latency_var.set("250")
+                app1.skip_download_var.set(True)
+                app1._save_settings_now()
+            finally:
+                root1.destroy()
+
+            # 第二次重新打开：应自动恢复上次设置且文件选择控件处于启用状态
+            root2 = tk.Tk()
+            root2.withdraw()
+            try:
+                app2 = CFSTApp(root2, config_path=cfg_path)
+                self.assertEqual(app2.ip_source_var.get(), "file")
+                self.assertEqual(app2.custom_file_var.get(), sample_ip_file)
+                self.assertEqual(app2.region_var.get(), "香港, 新加坡")
+                self.assertEqual(app2.concurrency_var.get(), "50")
+                self.assertEqual(app2.max_latency_var.get(), "250")
+                self.assertTrue(app2.skip_download_var.get())
+                self.assertEqual(str(app2.file_entry.cget("state")), "normal")
+                self.assertEqual(str(app2.browse_btn.cget("state")), "normal")
+
+                # 点击恢复默认设置
+                self.assertTrue(app2.reset_to_defaults(confirm=False))
+                self.assertEqual(app2.ip_source_var.get(), DEFAULT_SETTINGS["ip_source"])
+                self.assertEqual(app2.custom_file_var.get(), "")
+                self.assertEqual(app2.region_var.get(), DEFAULT_SETTINGS["region"])
+                self.assertEqual(app2.concurrency_var.get(), DEFAULT_SETTINGS["concurrency"])
+                self.assertFalse(app2.skip_download_var.get())
+                self.assertEqual(str(app2.file_entry.cget("state")), "disabled")
+                self.assertEqual(str(app2.browse_btn.cget("state")), "disabled")
+            finally:
+                root2.destroy()
+
+            # 恢复默认后再次打开也保持默认
+            self.assertEqual(load_settings(cfg_path), DEFAULT_SETTINGS)
 
 
 if __name__ == "__main__":

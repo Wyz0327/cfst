@@ -19,6 +19,7 @@
 3. **灵活的 IP 来源与导出**
    - 内置 Cloudflare 官方全部 IPv4 / IPv6 网段，跨段均匀采样。
    - 支持加载自定义 IP / CIDR 文件（参见 `ip.txt.example`，兼容 `#备注`、`IP:端口`、CSV 首列）。
+   - **自动保存配置与一键恢复默认**：你选择的自定义 IP 文件路径、地区码筛选及所有测速参数会自动保存到程序同目录的 `config.json`，下次打开自动加载；界面右侧提供 **“恢复默认设置”** 按钮一键重置。
    - 支持导出 **CSV**（UTF-8 BOM，Excel 双击不乱码）与 **TXT 节点格式**（`IP:端口#地区码-地区名-速度MB/s`）。
    - 结果表格支持点击表头排序、右键复制 IP / 节点格式、右键单独重新测速、按当前地区对已有结果二次筛选。
 
@@ -64,6 +65,7 @@
 | `cfst_gui.pyw` | Windows 直接双击启动的 Python GUI 入口 |
 | `main.py` | 主入口（默认启动 GUI，加 `--cli` 切换命令行模式） |
 | `gui.py` | Tkinter 桌面图形界面 |
+| `settings_store.py` | 本地配置自动保存与恢复默认（持久化到 `config.json`） |
 | `tester.py` | 核心测速引擎（延迟/丢包/Colo 探测、下载测速、CSV/TXT 导出） |
 | `colo_data.py` | 全球 Cloudflare IATA 三字码与中文地区/国家别名映射 |
 | `cf_ips.py` | 内置 Cloudflare 官方 IP 段与自定义 IP/CIDR 解析采样 |
